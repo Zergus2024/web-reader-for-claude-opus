@@ -34,7 +34,7 @@ python3 web_reader.py read   "Cobalt Lab company"
 
 ## Caveats
 
-- **DuckDuckGo HTML** is used because Google actively blocks scrapers (bot-checks, changing markup, ToS). DDG's HTML endpoint is scrape-friendly but can still rate-limit or change; parsing is best-effort.
+- **DuckDuckGo** is used because Google actively blocks scrapers (bot-checks, changing markup, ToS). Even DDG rate-limits bursts (HTTP 202 "anomaly"), so v1.1 adds **retry + backoff, User-Agent rotation, and a fallback to the lighter `lite.duckduckgo.com` endpoint** (a separate rate-limit bucket). It recovers from most transient blocks; on a hard block it exits with a clear `[BLOCKED]` message instead of silent empty. Parsing is still best-effort.
 - **No JavaScript.** Pages that render content client-side, or block plain requests (401 / bot-walls — think TikTok, some Google properties, gated forms), won't yield text here. That's the planned **v2 "deep-scout"**: a headless browser (playwright) that renders JS and gets past simple blocks.
 - **Best-effort, not a source of truth.** It hands the model raw evidence; the grounding decision (does the claim trace to the text?) stays with the model + a gate.
 
