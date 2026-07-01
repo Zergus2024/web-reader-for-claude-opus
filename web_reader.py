@@ -53,26 +53,52 @@ def _parse_lite(h, n):
         out[i]["snippet"] = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s)).strip())
     return out
 
-def ddg_search(query, n=5, tries=3):
+def _parse_bing(h, n):
+    out = []
+    for chunk in re.split(r'class="b_algo"', h)[1:]:
+        m = re.search(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', chunk, re.S)
+        if not m:
+            continue
+        title = re.sub(r"<[^>]+>", "", m.group(2)).strip()
+        sm = re.search(r'<p[^>]*>(.*?)</p>', chunk, re.S)
+        snip = re.sub(r"<[^>]+>", "", sm.group(1)).strip() if sm else ""
+        if title:
+            out.append({"title": html.unescape(title), "url": m.group(1), "snippet": html.unescape(snip)})
+        if len(out) >= n:
+            break
+    return out
+
+def search(query, n=5, tries=2):
+    # multiple independent engines across different rate-limit buckets = resilience + cross-engine grounding.
+    # (Yahoo runs on Bing's index, so Bing covers it; add Brave/SearXNG here later.)
+    # NOTE: Bing/Google/Mojeek serve bot-lightweight/consent pages to plain requests (verified) — reliable
+    # multi-engine needs a Search API (Brave/Bing key) or the v2 headless deep-scout, not naive scraping.
+    # DDG's html+lite endpoints are the ones that reliably scrape. Structure kept GET/POST-ready for an API.
     backends = [
-        ("https://html.duckduckgo.com/html/", _parse_html),
-        ("https://lite.duckduckgo.com/lite/", _parse_lite),
+        ("https://html.duckduckgo.com/html/", "post", "q", _parse_html),
+        ("https://lite.duckduckgo.com/lite/", "post", "q", _parse_lite),
     ]
     last = None
-    for url, parse in backends:
+    for url, method, param, parse in backends:
         for attempt in range(tries):
             try:
-                r = SESSION.post(url, data={"q": query}, headers=_hdrs(), timeout=20)
+                if method == "post":
+                    r = SESSION.post(url, data={param: query}, headers=_hdrs(), timeout=20)
+                else:
+                    r = SESSION.get(url, params={param: query}, headers=_hdrs(), timeout=20)
                 if _blocked(r.status_code, r.text):
                     last = f"blocked (HTTP {r.status_code}) at {url}"
                     time.sleep(2 * (attempt + 1) + random.random()); continue
                 res = parse(r.text, n)
-                if res: return res
+                if res:
+                    return res
                 last = f"no results parsed at {url} (HTTP {r.status_code})"
-                time.sleep(1.5 * (attempt + 1))
+                time.sleep(1.2 * (attempt + 1))
             except Exception as e:
-                last = f"{type(e).__name__} at {url}: {e}"; time.sleep(1.5)
+                last = f"{type(e).__name__} at {url}: {e}"; time.sleep(1.2)
     raise Blocked(last or "search failed on all backends")
+
+ddg_search = search   # backward-compat alias
 
 def strip_html(h):
     h = re.sub(r"(?is)<(script|style|noscript|svg|header|footer|nav)[^>]*>.*?</\1>", " ", h)
